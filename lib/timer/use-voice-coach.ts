@@ -2,69 +2,24 @@
 
 import { useEffect, useRef } from "react";
 import type { TimelineStep, TimerState } from "@/lib/timer/timer-types";
-import { cancelSpeech, speak } from "@/lib/timer/timer-voice";
+import { cancelSpeech, speak, speakSequence } from "@/lib/timer/timer-voice";
 
-// Ready phases are always exactly 3 seconds in this app (see DEFAULT_READY_SECONDS
-// in timer-utils.ts) — this map is written for that specific countdown.
-const READY_PHRASES: Record<number, string> = {
-  3: "Your workout starts in 3",
-  2: "2",
-  1: "1",
-};
-
-const WORK_PHRASES: Record<number, string> = {
-  30: "30 seconds remaining",
-  10: "10 seconds",
-  5: "5",
-  4: "4",
-  3: "3",
-  2: "2",
-  1: "1",
-};
-
-const REST_PHRASES: Record<number, string> = {
-  10: "10 seconds",
-  5: "5",
-  4: "4",
-  3: "3",
-  2: "2",
-  1: "1",
-};
-
-function isFirstWorkStep(timeline: TimelineStep[], stepIndex: number): boolean {
-  for (let i = 0; i < stepIndex; i++) {
-    if (timeline[i]?.type === "work") return false;
-  }
-  return true;
-}
-
-function findPreviousWorkStep(timeline: TimelineStep[], stepIndex: number): TimelineStep | null {
-  for (let i = stepIndex - 1; i >= 0; i--) {
-    if (timeline[i].type === "work") return timeline[i];
-  }
-  return null;
-}
-
-function buildWorkAnnouncement(timeline: TimelineStep[], stepIndex: number, step: TimelineStep): string {
-  if (isFirstWorkStep(timeline, stepIndex)) {
-    const precededByReady = stepIndex > 0 && timeline[stepIndex - 1]?.type === "ready";
-    // "Go!" is the last beat of the "3, 2, 1, Go" countdown, so it replaces
-    // the generic opening line rather than stacking another announcement
-    // right on top of it.
-    return precededByReady ? "Go!" : "Start your workout.";
-  }
-
-  const previousWorkStep = findPreviousWorkStep(timeline, stepIndex);
-  const exerciseChanged = !previousWorkStep || previousWorkStep.exerciseIndex !== step.exerciseIndex;
-
-  if (exerciseChanged) {
-    return step.exerciseName ? `Next exercise. ${step.exerciseName}.` : "Next exercise.";
-  }
-
-  return step.exerciseName
-    ? `Set ${step.setNumber} of ${step.totalSets}. ${step.exerciseName}.`
-    : `Set ${step.setNumber} of ${step.totalSets}.`;
-}
+// This hook is the ONLY place in the app that speaks. It recognizes exactly
+// eight events, each mapped to exactly one fixed phrase, each firing exactly
+// once. Nothing else — no exercise names, set numbers, or work/rest
+// countdown numbers — is spoken. See the Phase 9 voice-coach fix: an
+// earlier version also announced a 30/10/5/4/3/2/1-style milestone
+// countdown during work/rest, plus exercise/set detail on every work step;
+// both were removed entirely as unwanted noise.
+//
+//   1. READY phase starts        → "Your workout will start now."
+//   2. READY countdown reaches 3 → "Three"
+//   3. READY countdown reaches 2 → "Two"
+//   4. READY countdown reaches 1 → "One"
+//   5. READY → WORK               → "Start!"
+//   6. WORK → REST                 → "Your work is complete. Now it's time to rest."
+//   7. REST → next WORK            → "Rest is complete. Now it's time for the next phase of work."
+//   8. Final completion            → "Congratulations! Your workout is complete."
 
 export interface UseVoiceCoachOptions {
   enabled: boolean;
@@ -85,14 +40,15 @@ export function useVoiceCoach({
 }: UseVoiceCoachOptions): void {
   const hasSeededRef = useRef(false);
   const lastAnnouncedStepRef = useRef(0);
-  const announcedMilestonesRef = useRef<Set<number>>(new Set());
+  // Tracks which of the READY countdown's own beats (3/2/1) have already
+  // been spoken for the current ready phase. Reset whenever a new step is
+  // entered (see below) — never shared with work/rest, which have no
+  // countdown announcements at all.
+  const readyCountdownRef = useRef<Set<number>>(new Set());
   const hasAnnouncedCompletionRef = useRef(false);
 
-  // Phase-transition announcements: fires once per genuinely new step. The
-  // first render after the timer resolves its real starting state (a fresh
-  // start OR a restored session) only records where we are instead of
-  // narrating it, so a restored mid-workout session never replays
-  // "Start your workout" for a step the user was already on.
+  // Events 1, 5, 6, 7: phase-transition announcements. Fires once per
+  // genuinely new step — never for a re-render or timer tick.
   useEffect(() => {
     if (!enabled) return;
     if (state === "idle") return;
@@ -100,67 +56,73 @@ export function useVoiceCoach({
     if (!hasSeededRef.current) {
       hasSeededRef.current = true;
       lastAnnouncedStepRef.current = stepIndex;
-      announcedMilestonesRef.current = new Set();
+      readyCountdownRef.current = new Set();
+      // A restored mid-workout session (stepIndex > 0) shouldn't replay an
+      // announcement for a step the user was already on. A genuinely fresh
+      // start always begins at stepIndex 0, so it's safe — and desired —
+      // for that first step to be announced normally below.
+      if (stepIndex > 0) return;
+    } else {
+      if (stepIndex === lastAnnouncedStepRef.current) return;
+      lastAnnouncedStepRef.current = stepIndex;
+      readyCountdownRef.current = new Set();
+    }
+
+    if (!currentStep) return;
+
+    if (currentStep.type === "ready") {
+      // Event 2 ("Three") is spoken here, together with event 1, as a
+      // single guaranteed-order sequence: both would otherwise fire in
+      // this exact same tick (remainingSeconds starts at 3 immediately),
+      // racing unpredictably against each other.
+      readyCountdownRef.current.add(3);
+      speakSequence(["Your workout will start now.", "Three"]);
       return;
     }
 
-    if (stepIndex === lastAnnouncedStepRef.current) return;
-
-    lastAnnouncedStepRef.current = stepIndex;
-    announcedMilestonesRef.current = new Set();
-
-    if (!currentStep) return;
+    const previousType = stepIndex > 0 ? timeline[stepIndex - 1]?.type : null;
 
     if (currentStep.type === "work") {
-      speak(buildWorkAnnouncement(timeline, stepIndex, currentStep));
+      if (previousType === "rest") {
+        speak("Rest is complete. Now it's time for the next phase of work.", { interrupt: true });
+      } else {
+        // previousType is "ready" (the countdown's capstone), or null —
+        // the very first step with Countdown disabled and no ready phase
+        // at all. Either way, a single "Start!" is the correct cue.
+        speak("Start!", { interrupt: true });
+      }
     } else if (currentStep.type === "rest") {
-      speak("Workout complete. Time to rest.");
+      speak("Your work is complete. Now it's time to rest.", { interrupt: true });
     }
   }, [enabled, state, stepIndex, currentStep, timeline]);
 
-  // Milestone countdowns within the current step (30/10/5/4/3/2/1, etc.).
-  // Gated to the actively-running states only, so a frozen "awaiting-rest"
-  // pause (full duration shown, not counting down) never fires a milestone
-  // before the user has even started that phase.
+  // Events 3 and 4: "Two" and "One". Deliberately scoped to
+  // currentStep.type === "ready" only — this can never fire from a work or
+  // rest phase's remainingSeconds, by construction.
   useEffect(() => {
     if (!enabled) return;
-    if (!currentStep) return;
-    if (state !== "ready" && state !== "work" && state !== "rest") return;
+    if (state !== "ready") return;
+    if (!currentStep || currentStep.type !== "ready") return;
 
-    const isReady = currentStep.type === "ready";
-    const phrases = isReady ? READY_PHRASES : currentStep.type === "work" ? WORK_PHRASES : REST_PHRASES;
-    const thresholds = Object.keys(phrases)
-      .map(Number)
-      .sort((a, b) => b - a);
-
-    // If a lagging tick jumps past multiple thresholds at once, mark them all
-    // as announced (they're stale now) but only speak the lowest/most-current
-    // one, so we never fire several rapid, overlapping announcements.
-    let toSpeak: number | null = null;
-    for (const threshold of thresholds) {
-      const relevant = isReady ? threshold <= currentStep.durationSeconds : threshold < currentStep.durationSeconds;
-      if (!relevant) continue;
-      if (remainingSeconds > threshold) continue;
-      if (announcedMilestonesRef.current.has(threshold)) continue;
-
-      announcedMilestonesRef.current.add(threshold);
-      toSpeak = threshold;
+    if (remainingSeconds <= 2 && !readyCountdownRef.current.has(2)) {
+      readyCountdownRef.current.add(2);
+      speak("Two", { interrupt: false });
     }
-
-    if (toSpeak !== null) {
-      speak(phrases[toSpeak]);
+    if (remainingSeconds <= 1 && !readyCountdownRef.current.has(1)) {
+      readyCountdownRef.current.add(1);
+      speak("One", { interrupt: false });
     }
   }, [enabled, state, currentStep, remainingSeconds]);
 
-  // Final completion announcement — fires once per completion, and resets as
-  // soon as the timer leaves "completed" (e.g. after Restart) so a later
-  // second completion announces again correctly.
+  // Event 8: final completion. Interrupts any trailing speech, fires once
+  // per completion, and resets as soon as the timer leaves "completed"
+  // (e.g. after Restart) so a later second completion announces again.
   useEffect(() => {
     if (!enabled) return;
     if (state === "completed") {
       if (!hasAnnouncedCompletionRef.current) {
         hasAnnouncedCompletionRef.current = true;
-        speak("Congratulations. Workout complete.");
+        speak("Congratulations! Your workout is complete.", { interrupt: true });
       }
     } else {
       hasAnnouncedCompletionRef.current = false;

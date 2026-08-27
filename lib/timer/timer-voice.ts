@@ -1,3 +1,8 @@
+// Slower, clearer rate than the browser default (1) — within the
+// 0.8–0.9 range that reads as natural rather than rushed or robotic.
+const SPEECH_RATE = 0.85;
+const SPEECH_PITCH = 1;
+
 function getSynth(): SpeechSynthesis | null {
   if (typeof window === "undefined") return null;
   if (!("speechSynthesis" in window)) return null;
@@ -8,23 +13,127 @@ export function isVoiceSupported(): boolean {
   return getSynth() !== null;
 }
 
-export function speak(text: string): void {
+let cachedVoice: SpeechSynthesisVoice | null = null;
+let hasResolvedVoice = false;
+let hasAttachedVoicesChangedListener = false;
+
+function pickPreferredVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  if (voices.length === 0) return null;
+  const english = voices.filter((voice) => voice.lang?.toLowerCase().startsWith("en"));
+  const pool = english.length > 0 ? english : voices;
+
+  return (
+    pool.find((voice) => voice.lang?.toLowerCase() === "en-us" && voice.default) ??
+    pool.find((voice) => voice.lang?.toLowerCase() === "en-us") ??
+    pool.find((voice) => voice.default) ??
+    pool[0]
+  );
+}
+
+// Voice lists load asynchronously in some browsers (empty on the very first
+// call, populated shortly after via the `voiceschanged` event). Resolve
+// once and cache it; if it's not ready yet, fall back to the browser's
+// default voice for now and try again next time — never block speech
+// waiting for a voice list that may or may not show up.
+function resolvePreferredVoice(synth: SpeechSynthesis): SpeechSynthesisVoice | null {
+  if (!hasAttachedVoicesChangedListener) {
+    hasAttachedVoicesChangedListener = true;
+    try {
+      synth.addEventListener("voiceschanged", () => {
+        hasResolvedVoice = false;
+      });
+    } catch {
+      // If this browser doesn't support the event, every call just keeps
+      // trying getVoices() directly below — still safe, just less cached.
+    }
+  }
+
+  if (hasResolvedVoice) return cachedVoice;
+
+  const voices = synth.getVoices();
+  if (voices.length === 0) return null;
+
+  cachedVoice = pickPreferredVoice(voices);
+  hasResolvedVoice = true;
+  return cachedVoice;
+}
+
+export interface SpeakOptions {
+  // true (default): cancel anything currently speaking or queued first.
+  // Use this for definitive, time-critical announcements (phase
+  // transitions, completion) so they're never delayed behind stale speech.
+  // false: queue after whatever is already speaking instead of cutting it
+  // off. Use this for a rapid same-phase sequence (e.g. a "three, two,
+  // one" countdown) so each word finishes naturally instead of the next
+  // one interrupting it mid-word.
+  interrupt?: boolean;
+}
+
+function speakNow(text: string, interrupt: boolean): void {
   try {
     const synth = getSynth();
     if (!synth) return;
-    // Cancel first so a new announcement always interrupts whatever is still
-    // being spoken, rather than queuing — otherwise announcements can pile up
-    // and fall behind the timer's actual state (e.g. after a skip).
-    synth.cancel();
+    if (interrupt) synth.cancel();
+
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "en-US";
-    utterance.rate = 1;
-    utterance.pitch = 1;
+    utterance.rate = SPEECH_RATE;
+    utterance.pitch = SPEECH_PITCH;
     utterance.volume = 1;
+
+    const voice = resolvePreferredVoice(synth);
+    if (voice) utterance.voice = voice;
+
     synth.speak(utterance);
   } catch {
     // Voice guidance is optional; a failure here must never break the timer.
   }
+}
+
+export function speak(text: string, options: SpeakOptions = {}): void {
+  const { interrupt = true } = options;
+  if (!interrupt) {
+    speakNow(text, false);
+    return;
+  }
+  // Chrome has a known race where speak() called synchronously right after
+  // cancel() can silently drop the new utterance. A near-zero deferral
+  // avoids it without any perceptible delay or polling.
+  const synth = getSynth();
+  if (!synth) return;
+  try {
+    synth.cancel();
+  } catch {
+    // Best-effort; still attempt to speak below.
+  }
+  setTimeout(() => speakNow(text, false), 10);
+}
+
+// Speaks multiple lines in guaranteed order — cancels once, then enqueues
+// every line from within the same deferred callback. Calling `speak()`
+// (interrupting) immediately followed by more `speak()` calls (queued)
+// is NOT safe for ordering: the interrupting call's cancel+speak is
+// deferred to dodge the Chrome race above, but a queued call made in the
+// same synchronous tick fires immediately and can enqueue first, playing
+// out of order. Use this instead whenever an interrupting announcement is
+// immediately followed by one or more lines that must play right after it
+// (e.g. "Your workout will start now." then "Three").
+export function speakSequence(lines: string[]): void {
+  const nonEmpty = lines.filter((line) => line.trim().length > 0);
+  if (nonEmpty.length === 0) return;
+
+  const synth = getSynth();
+  if (!synth) return;
+  try {
+    synth.cancel();
+  } catch {
+    // Best-effort; still attempt to speak below.
+  }
+  setTimeout(() => {
+    for (const line of nonEmpty) {
+      speakNow(line, false);
+    }
+  }, 10);
 }
 
 export function cancelSpeech(): void {

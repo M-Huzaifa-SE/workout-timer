@@ -16,7 +16,12 @@ function vibrate(pattern: number | number[]): void {
 }
 
 export function vibratePhaseChange(): void {
-  vibrate(80);
+  // A short double-pulse reads as a deliberate cue rather than a single
+  // brief blip that can be mistaken for incidental touch feedback and go
+  // unnoticed. Covers countdown-complete/workout-start, work→rest, and
+  // rest→work — every transition uses this same call site (see
+  // use-workout-timer.ts), all gated by the Haptics setting.
+  vibrate([60, 40, 60]);
 }
 
 export function vibrateCompletion(): void {

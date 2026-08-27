@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "A clean and simple workout interval timer.",
     start_url: "/",
     display: "standalone",
-    // Matches the app's existing dark theme background and indigo accent
+    // Matches the app's existing dark theme background and orange accent
     // (see app/globals.css --background / --primary) rather than new colors.
     background_color: "#0a0a0b",
     theme_color: "#0a0a0b",

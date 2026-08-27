@@ -22,5 +22,5 @@ export function stopwatchGlyph(strokeColor: string, sizePx: number) {
   );
 }
 
-export const APP_ICON_BACKGROUND = "#6366f1";
+export const APP_ICON_BACKGROUND = "#ea580c";
 export const APP_ICON_FOREGROUND = "#ffffff";
