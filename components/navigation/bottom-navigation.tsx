@@ -27,7 +27,7 @@ export function BottomNavigation() {
 
   return (
     <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
-      <div className="mx-auto flex max-w-xl items-stretch justify-between px-2 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+0.375rem)]">
+      <div className="mx-auto flex max-w-xl items-stretch justify-between px-2 pt-1.5 pb-[calc(var(--safe-area-bottom)+0.375rem)]">
         {navItems.map(({ label, href, icon: Icon }) => {
           const active = isActive(pathname, href);
           return (

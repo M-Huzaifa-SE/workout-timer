@@ -12,7 +12,7 @@ export function DashboardHeader() {
   const greeting = getGreeting(new Date().getHours());
 
   return (
-    <header className="flex items-start justify-between px-5 pt-6 sm:px-6">
+    <header className="flex items-start justify-between px-5 pt-[var(--page-top-spacing)] sm:px-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
           Workout Timer

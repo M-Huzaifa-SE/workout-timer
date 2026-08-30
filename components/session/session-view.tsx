@@ -140,7 +140,7 @@ export function SessionView({ sessionKey, timeline, sessionTitle, exitHref }: Se
 
   return (
     <div className="flex flex-1 flex-col">
-      <div className="flex items-center justify-between px-5 pt-4 sm:px-6">
+      <div className="flex items-center justify-between px-5 pt-[var(--page-top-spacing)] sm:px-6">
         <button
           type="button"
           onClick={openEndConfirm}

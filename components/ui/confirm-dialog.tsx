@@ -35,7 +35,7 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 px-4 pt-4 pb-[calc(1rem+var(--safe-area-bottom))] sm:items-center sm:pb-4"
       role="presentation"
       onClick={onCancel}
     >

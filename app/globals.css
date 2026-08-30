@@ -21,6 +21,27 @@
   --ring: #ea580c;
 
   --danger: #f87171;
+
+  /* Layout-only, not a color — same value regardless of theme, so this
+     isn't re-declared in [data-theme="light"] below. Capacitor's built-in
+     SystemBars core plugin (@capacitor/android, registered automatically by
+     every Bridge — see node_modules/@capacitor/android/capacitor/src/main/
+     java/com/getcapacitor/plugin/SystemBars.java) already injects real
+     Android system-bar insets as --safe-area-inset-top/bottom custom
+     properties on the document, correctly re-applied after each page load
+     (not just once at first attach). We prefer that value, falling back to
+     the standard env() where Capacitor isn't running (iOS, desktop/mobile
+     browsers, the Vercel/PWA deployment) and env() already works natively. */
+  --safe-area-top: var(--safe-area-inset-top, env(safe-area-inset-top));
+  --safe-area-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom));
+
+  /* Design breathing room, distinct from --safe-area-top above: the OS
+     safe-area protects content from the status bar / notch; this is the
+     separate, constant amount of visual space every top bar (PageHeader,
+     DashboardHeader, the session screen's top row) adds past that inset.
+     One shared value so all of them stay in sync instead of hardcoding
+     their own pt-* utility and drifting out of step with each other. */
+  --page-top-spacing: 2rem;
 }
 
 [data-theme="light"] {
