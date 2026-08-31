@@ -1,7 +1,20 @@
+import { Capacitor } from "@capacitor/core";
+import { QueueStrategy, TextToSpeech } from "@capacitor-community/text-to-speech";
+
 // Slower, clearer rate than the browser default (1) — within the
 // 0.8–0.9 range that reads as natural rather than rushed or robotic.
 const SPEECH_RATE = 0.85;
 const SPEECH_PITCH = 1;
+
+// Android's WebView (unlike a real browser) never implemented the Web
+// Speech Synthesis API — window.speechSynthesis is absent/non-functional
+// there even though the OS has a working TTS engine. So the Capacitor
+// native app speaks through @capacitor-community/text-to-speech (which
+// calls Android's native TextToSpeech API directly) instead. The web/PWA
+// build keeps using window.speechSynthesis, unchanged, below.
+function isNativeApp(): boolean {
+  return Capacitor.isNativePlatform();
+}
 
 function getSynth(): SpeechSynthesis | null {
   if (typeof window === "undefined") return null;
@@ -10,6 +23,7 @@ function getSynth(): SpeechSynthesis | null {
 }
 
 export function isVoiceSupported(): boolean {
+  if (isNativeApp()) return true;
   return getSynth() !== null;
 }
 
@@ -69,6 +83,22 @@ export interface SpeakOptions {
   interrupt?: boolean;
 }
 
+// Native (Android app): the plugin's own queueStrategy does the
+// interrupt-vs-queue work atomically on the native side, so there's no
+// need for the cancel()+setTimeout dance the web path below uses.
+function speakNative(text: string, interrupt: boolean): void {
+  TextToSpeech.speak({
+    text,
+    lang: "en-US",
+    rate: SPEECH_RATE,
+    pitch: SPEECH_PITCH,
+    volume: 1,
+    queueStrategy: interrupt ? QueueStrategy.Flush : QueueStrategy.Add,
+  }).catch(() => {
+    // Voice guidance is optional; a failure here must never break the timer.
+  });
+}
+
 function speakNow(text: string, interrupt: boolean): void {
   try {
     const synth = getSynth();
@@ -92,6 +122,12 @@ function speakNow(text: string, interrupt: boolean): void {
 
 export function speak(text: string, options: SpeakOptions = {}): void {
   const { interrupt = true } = options;
+
+  if (isNativeApp()) {
+    speakNative(text, interrupt);
+    return;
+  }
+
   if (!interrupt) {
     speakNow(text, false);
     return;
@@ -122,6 +158,13 @@ export function speakSequence(lines: string[]): void {
   const nonEmpty = lines.filter((line) => line.trim().length > 0);
   if (nonEmpty.length === 0) return;
 
+  if (isNativeApp()) {
+    // The native queueStrategy guarantees order on its own: Flush the
+    // first line (clears anything stale), then Add the rest behind it.
+    nonEmpty.forEach((line, index) => speakNative(line, index === 0));
+    return;
+  }
+
   const synth = getSynth();
   if (!synth) return;
   try {
@@ -137,6 +180,12 @@ export function speakSequence(lines: string[]): void {
 }
 
 export function cancelSpeech(): void {
+  if (isNativeApp()) {
+    TextToSpeech.stop().catch(() => {
+      // Cancellation is best-effort only.
+    });
+    return;
+  }
   try {
     getSynth()?.cancel();
   } catch {
