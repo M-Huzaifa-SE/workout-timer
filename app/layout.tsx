@@ -4,6 +4,8 @@ import "./globals.css";
 import { BottomNavigation } from "@/components/navigation/bottom-navigation";
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
 import { themeInitScript } from "@/lib/utils/theme-script";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -50,6 +52,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {children}
         <BottomNavigation />
         <ServiceWorkerRegister />
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );

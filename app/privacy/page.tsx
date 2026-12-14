@@ -37,15 +37,23 @@ export default function PrivacyPage() {
         <Section title="External servers">
           <p>
             Workout Timer has no backend server and makes no network requests to send or retrieve your data.
-            Everything the app needs to function is already stored locally in your browser.
+            Everything the app needs to function is already stored locally in your browser. The only network
+            requests the app makes are the anonymous usage and performance measurements described below.
           </p>
         </Section>
 
         <Section title="Analytics and advertising">
           <p>
-            The app does not use analytics, tracking, or advertising of any kind. There are no third-party
-            scripts collecting information about how you use the app.
+            The app uses Vercel Web Analytics and Vercel Speed Insights, provided by Vercel (the service that
+            hosts the app), to count page visits and measure how quickly pages load.
           </p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>They do not use cookies and do not identify you personally</li>
+            <li>They record which pages are visited, the referring site, and general device, browser, and country information</li>
+            <li>They never receive your workouts, settings, or history, which stay on your device</li>
+            <li>The results are only visible to the app&apos;s developer</li>
+          </ul>
+          <p>The app does not show advertising of any kind.</p>
         </Section>
 
         <Section title="Personal information">
