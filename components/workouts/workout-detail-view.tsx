@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { WorkoutPreview } from "@/components/workouts/workout-preview";
 import { WorkoutNotFound } from "@/components/workouts/workout-not-found";
 import { useWorkoutById } from "@/lib/utils/use-workouts";
+import { LoadingState } from "@/components/shared/loading-state";
+import { useHydrated } from "@/lib/utils/use-hydrated";
 
 interface WorkoutDetailViewProps {
   id: string;
@@ -13,6 +15,11 @@ interface WorkoutDetailViewProps {
 
 export function WorkoutDetailView({ id }: WorkoutDetailViewProps) {
   const workout = useWorkoutById(id);
+  const hydrated = useHydrated();
+
+  if (!hydrated) {
+    return <LoadingState label="Loading workout" />;
+  }
 
   if (!workout) {
     return <WorkoutNotFound />;

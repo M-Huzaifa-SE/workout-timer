@@ -2,13 +2,13 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { THEME_STORAGE_KEY } from "@/lib/utils/theme-script";
+import { safeGetItem, safeSetItem } from "@/lib/utils/safe-storage";
 
 export type ThemePreference = "dark" | "light" | "system";
 export type ResolvedTheme = "dark" | "light";
 
 function getStoredPreference(): ThemePreference {
-  if (typeof window === "undefined") return "system";
-  const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+  const stored = safeGetItem(THEME_STORAGE_KEY);
   return stored === "dark" || stored === "light" || stored === "system" ? stored : "system";
 }
 
@@ -69,7 +69,7 @@ export function useTheme(): {
   const resolvedTheme = resolveTheme(preference);
 
   const setTheme = useCallback((next: ThemePreference) => {
-    window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    safeSetItem(THEME_STORAGE_KEY, next);
     applyResolvedTheme(resolveTheme(next));
     emitChange();
   }, []);

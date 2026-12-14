@@ -1,23 +1,15 @@
 import Link from "next/link";
 import { IconSettings } from "@/components/ui/icons";
-
-function getGreeting(hour: number): string {
-  if (hour < 5) return "Still up?";
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
-}
+import { Greeting } from "@/components/dashboard/greeting";
 
 export function DashboardHeader() {
-  const greeting = getGreeting(new Date().getHours());
-
   return (
     <header className="flex items-start justify-between px-5 pt-[var(--page-top-spacing)] sm:px-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
           Workout Timer
         </p>
-        <p className="mt-3 text-sm text-muted-foreground">{greeting}</p>
+        <Greeting />
         <h1 className="text-2xl font-semibold tracking-tight text-foreground">
           Ready to train?
         </h1>

@@ -1,5 +1,6 @@
 import type { Workout } from "@/lib/types/workout";
 import { sampleWorkouts } from "@/lib/data/sample-workouts";
+import { safeGetItem, safeSetItem, subscribeToStorageKeys } from "@/lib/utils/safe-storage";
 
 const CUSTOM_KEY = "workout-timer:custom-workouts";
 const DELETED_KEY = "workout-timer:deleted-workout-ids";
@@ -11,29 +12,48 @@ interface StoredState {
   deletedIds: string[];
 }
 
+function isValidWorkout(value: unknown): value is Workout {
+  if (!value || typeof value !== "object") return false;
+  const workout = value as Partial<Workout>;
+  return (
+    typeof workout.id === "string" &&
+    typeof workout.name === "string" &&
+    typeof workout.createdAt === "string" &&
+    Array.isArray(workout.exercises) &&
+    workout.exercises.every(
+      (exercise) =>
+        exercise &&
+        typeof exercise === "object" &&
+        typeof exercise.name === "string" &&
+        typeof exercise.sets === "number" &&
+        Number.isFinite(exercise.sets) &&
+        Array.isArray(exercise.intervals)
+    )
+  );
+}
+
+function parseArray(raw: string | null): unknown[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+// Saved data is user-controlled (and may come from an older app version), so
+// anything that isn't a well-formed workout is skipped instead of crashing
+// the workout list.
 function readState(): StoredState {
   if (typeof window === "undefined") {
     return { customWorkouts: [], deletedIds: [] };
   }
 
-  let customWorkouts: Workout[] = [];
-  let deletedIds: string[] = [];
-
-  try {
-    const raw = window.localStorage.getItem(CUSTOM_KEY);
-    customWorkouts = raw ? (JSON.parse(raw) as Workout[]) : [];
-  } catch {
-    customWorkouts = [];
-  }
-
-  try {
-    const raw = window.localStorage.getItem(DELETED_KEY);
-    deletedIds = raw ? (JSON.parse(raw) as string[]) : [];
-  } catch {
-    deletedIds = [];
-  }
-
-  return { customWorkouts, deletedIds };
+  return {
+    customWorkouts: parseArray(safeGetItem(CUSTOM_KEY)).filter(isValidWorkout),
+    deletedIds: parseArray(safeGetItem(DELETED_KEY)).filter((id): id is string => typeof id === "string"),
+  };
 }
 
 function computeMerged(state: StoredState): Workout[] {
@@ -61,8 +81,8 @@ let cachedMerged: Workout[] = sampleWorkouts;
 function refreshCacheIfNeeded(): Workout[] {
   if (typeof window === "undefined") return cachedMerged;
 
-  const rawCustom = window.localStorage.getItem(CUSTOM_KEY);
-  const rawDeleted = window.localStorage.getItem(DELETED_KEY);
+  const rawCustom = safeGetItem(CUSTOM_KEY);
+  const rawDeleted = safeGetItem(DELETED_KEY);
 
   if (rawCustom === cachedRawCustom && rawDeleted === cachedRawDeleted) {
     return cachedMerged;
@@ -80,14 +100,11 @@ function writeState(state: StoredState): void {
   const rawCustom = JSON.stringify(state.customWorkouts);
   const rawDeleted = JSON.stringify(state.deletedIds);
 
-  try {
-    window.localStorage.setItem(CUSTOM_KEY, rawCustom);
-    window.localStorage.setItem(DELETED_KEY, rawDeleted);
-  } catch {
-    // Persistence is best-effort only (storage may be unavailable, blocked,
-    // or full) — keep going with the in-memory state below so the UI still
-    // reflects the change for this session even if it can't be saved.
-  }
+  // Persistence is best-effort only (storage may be unavailable, blocked, or
+  // full) — keep going with the in-memory state below so the UI still
+  // reflects the change for this session even if it can't be saved.
+  safeSetItem(CUSTOM_KEY, rawCustom);
+  safeSetItem(DELETED_KEY, rawDeleted);
 
   cachedRawCustom = rawCustom;
   cachedRawDeleted = rawDeleted;
@@ -105,7 +122,11 @@ function emitChange(): void {
 
 export function subscribeToWorkouts(listener: Listener): () => void {
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  const unsubscribeStorage = subscribeToStorageKeys([CUSTOM_KEY, DELETED_KEY], listener);
+  return () => {
+    listeners.delete(listener);
+    unsubscribeStorage();
+  };
 }
 
 export function getWorkoutsSnapshot(): Workout[] {

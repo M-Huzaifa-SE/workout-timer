@@ -27,7 +27,7 @@
 // Bump this when: offline.html itself changes (it's only fetched once, at
 // install time, so a stale cached copy would otherwise persist indefinitely
 // for existing installs), or the caching strategy in this file changes.
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const STATIC_CACHE = `workout-timer-static-${CACHE_VERSION}`;
 const PAGES_CACHE = `workout-timer-pages-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline.html";
@@ -80,8 +80,12 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         try {
           const response = await fetch(request);
-          const cache = await caches.open(PAGES_CACHE);
-          cache.put(request, response.clone());
+          // Only keep successful pages for offline use, so a 404 or a server
+          // error is never served later as if it were the real page.
+          if (response.ok) {
+            const cache = await caches.open(PAGES_CACHE);
+            cache.put(request, response.clone());
+          }
           return response;
         } catch {
           const cached = await caches.match(request);
@@ -105,8 +109,10 @@ self.addEventListener("fetch", (event) => {
         if (cached) return cached;
         try {
           const response = await fetch(request);
-          const cache = await caches.open(STATIC_CACHE);
-          cache.put(request, response.clone());
+          if (response.ok) {
+            const cache = await caches.open(STATIC_CACHE);
+            cache.put(request, response.clone());
+          }
           return response;
         } catch {
           return cached || Response.error();

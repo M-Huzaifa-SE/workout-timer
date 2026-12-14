@@ -9,6 +9,18 @@ import { clearActiveSession, loadActiveSession, saveActiveSession } from "@/lib/
 
 const TICK_MS = 200;
 
+// A compact fingerprint of the phase sequence (types and durations), stored
+// with a saved session so it is only restored against the same timeline.
+function getTimelineSignature(timeline: TimelineStep[]): string {
+  return timeline.map((step) => `${step.type[0]}${step.durationSeconds}`).join(",");
+}
+
+function isRestorable(runtime: machine.TimerRuntimeState, timeline: TimelineStep[]): boolean {
+  if (runtime.status === "running") return runtime.phaseEndsAt !== null && runtime.stepIndex < timeline.length;
+  if (runtime.status === "paused") return runtime.remainingMsAtPause !== null && runtime.stepIndex < timeline.length;
+  return false;
+}
+
 export interface UseWorkoutTimerOptions {
   sessionKey: string;
   timeline: TimelineStep[];
@@ -47,6 +59,7 @@ export function useWorkoutTimer({
   // reacting to that would desync `runtime.stepIndex`/`phaseEndsAt` from the new
   // array's indices. Freezing it here to the first render's value avoids that.
   const [activeTimeline] = useState(() => timeline);
+  const [timelineSignature] = useState(() => getTimelineSignature(timeline));
 
   // The initial state must be identical on the server render and the client's
   // first hydration pass, or React throws a hydration mismatch error. A
@@ -66,12 +79,16 @@ export function useWorkoutTimer({
     hasInitializedRef.current = true;
 
     const persisted = loadActiveSession();
-    const initialRuntime =
-      persisted && persisted.sessionKey === sessionKey ? persisted.runtime : machine.start(activeTimeline, Date.now());
+    const canRestore =
+      persisted !== null &&
+      persisted.sessionKey === sessionKey &&
+      persisted.timelineSignature === timelineSignature &&
+      isRestorable(persisted.runtime, activeTimeline);
+    const initialRuntime = canRestore ? persisted.runtime : machine.start(activeTimeline, Date.now());
 
     lastAnnouncedStepRef.current = initialRuntime.stepIndex;
     setRuntime(initialRuntime);
-  }, [sessionKey, activeTimeline]);
+  }, [sessionKey, activeTimeline, timelineSignature]);
 
   useEffect(() => {
     if (runtime.status !== "running") return;
@@ -89,8 +106,8 @@ export function useWorkoutTimer({
       clearActiveSession();
       return;
     }
-    saveActiveSession({ sessionKey, runtime, savedAt: Date.now() });
-  }, [sessionKey, runtime]);
+    saveActiveSession({ sessionKey, timelineSignature, runtime, savedAt: Date.now() });
+  }, [sessionKey, timelineSignature, runtime]);
 
   useEffect(() => {
     if (runtime.status === "completed") {

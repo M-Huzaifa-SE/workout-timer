@@ -1,5 +1,17 @@
 import { Capacitor } from "@capacitor/core";
-import { QueueStrategy, TextToSpeech } from "@capacitor-community/text-to-speech";
+
+// The text-to-speech plugin touches `window` as soon as it is imported, which
+// crashes the server render of every session page (a 500 on a direct visit or
+// refresh). It is only needed inside the Android app, so it is loaded lazily,
+// in the browser, the first time the native app speaks. Calls share one
+// import promise, so queued lines still play in order.
+type TextToSpeechModule = typeof import("@capacitor-community/text-to-speech");
+let textToSpeechModule: Promise<TextToSpeechModule> | null = null;
+
+function loadTextToSpeech(): Promise<TextToSpeechModule> {
+  textToSpeechModule ??= import("@capacitor-community/text-to-speech");
+  return textToSpeechModule;
+}
 
 // Slower, clearer rate than the browser default (1) — within the
 // 0.8–0.9 range that reads as natural rather than rushed or robotic.
@@ -87,16 +99,20 @@ export interface SpeakOptions {
 // interrupt-vs-queue work atomically on the native side, so there's no
 // need for the cancel()+setTimeout dance the web path below uses.
 function speakNative(text: string, interrupt: boolean): void {
-  TextToSpeech.speak({
-    text,
-    lang: "en-US",
-    rate: SPEECH_RATE,
-    pitch: SPEECH_PITCH,
-    volume: 1,
-    queueStrategy: interrupt ? QueueStrategy.Flush : QueueStrategy.Add,
-  }).catch(() => {
-    // Voice guidance is optional; a failure here must never break the timer.
-  });
+  loadTextToSpeech()
+    .then(({ QueueStrategy, TextToSpeech }) =>
+      TextToSpeech.speak({
+        text,
+        lang: "en-US",
+        rate: SPEECH_RATE,
+        pitch: SPEECH_PITCH,
+        volume: 1,
+        queueStrategy: interrupt ? QueueStrategy.Flush : QueueStrategy.Add,
+      })
+    )
+    .catch(() => {
+      // Voice guidance is optional; a failure here must never break the timer.
+    });
 }
 
 function speakNow(text: string, interrupt: boolean): void {
@@ -181,9 +197,11 @@ export function speakSequence(lines: string[]): void {
 
 export function cancelSpeech(): void {
   if (isNativeApp()) {
-    TextToSpeech.stop().catch(() => {
-      // Cancellation is best-effort only.
-    });
+    loadTextToSpeech()
+      .then(({ TextToSpeech }) => TextToSpeech.stop())
+      .catch(() => {
+        // Cancellation is best-effort only.
+      });
     return;
   }
   try {

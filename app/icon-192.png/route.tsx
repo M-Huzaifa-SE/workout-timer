@@ -3,6 +3,10 @@ import { APP_ICON_BACKGROUND, APP_ICON_FOREGROUND, stopwatchGlyph } from "../ico
 
 // Explicit, stable URL (rather than Next's auto-hashed icon route) so the
 // PWA manifest can reference it directly and predictably.
+// The icon never changes between requests, so build it once at build time
+// and serve it from the CDN instead of running a function on every request.
+export const dynamic = "force-static";
+
 export async function GET() {
   return new ImageResponse(
     (

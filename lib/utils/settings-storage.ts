@@ -1,3 +1,5 @@
+import { safeGetItem, safeSetItem } from "@/lib/utils/safe-storage";
+
 const SOUND_KEY = "workout-timer:sound-enabled";
 const HAPTICS_KEY = "workout-timer:haptics-enabled";
 const AUTO_START_REST_KEY = "workout-timer:auto-start-rest-enabled";
@@ -5,14 +7,12 @@ const COUNTDOWN_KEY = "workout-timer:countdown-enabled";
 const VOICE_COACH_KEY = "workout-timer:voice-coach-enabled";
 
 function getBoolean(key: string, defaultValue: boolean): boolean {
-  if (typeof window === "undefined") return defaultValue;
-  const stored = window.localStorage.getItem(key);
+  const stored = safeGetItem(key);
   return stored === null ? defaultValue : stored === "true";
 }
 
 function setBoolean(key: string, value: boolean): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(key, String(value));
+  safeSetItem(key, String(value));
 }
 
 export function getSoundEnabled(): boolean {

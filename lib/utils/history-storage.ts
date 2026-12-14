@@ -1,3 +1,5 @@
+import { safeGetItem, safeRemoveItem, safeSetItem, subscribeToStorageKeys } from "@/lib/utils/safe-storage";
+
 export interface HistoryRecord {
   id: string;
   workoutName: string;
@@ -38,7 +40,7 @@ function normalizeRecord(raw: unknown): HistoryRecord | null {
 
 function readRecords(): HistoryRecord[] {
   if (typeof window === "undefined") return cachedRecords;
-  const raw = window.localStorage.getItem(HISTORY_KEY);
+  const raw = safeGetItem(HISTORY_KEY);
   if (raw === cachedRaw) return cachedRecords;
   cachedRaw = raw;
   try {
@@ -61,7 +63,11 @@ function emitChange(): void {
 
 export function subscribeToHistory(listener: Listener): () => void {
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  const unsubscribeStorage = subscribeToStorageKeys([HISTORY_KEY], listener);
+  return () => {
+    listeners.delete(listener);
+    unsubscribeStorage();
+  };
 }
 
 export function getHistorySnapshot(): HistoryRecord[] {
@@ -74,25 +80,18 @@ export function getHistoryServerSnapshot(): HistoryRecord[] {
 
 export function addHistoryRecord(record: HistoryRecord): void {
   if (typeof window === "undefined") return;
-  try {
-    const next = [record, ...readRecords()].slice(0, MAX_RECORDS);
-    const raw = JSON.stringify(next);
-    window.localStorage.setItem(HISTORY_KEY, raw);
-    cachedRaw = raw;
-    cachedRecords = next;
-    emitChange();
-  } catch {
-    // History persistence is best-effort only.
-  }
+  const next = [record, ...readRecords()].slice(0, MAX_RECORDS);
+  const raw = JSON.stringify(next);
+  // History persistence is best-effort only; the in-memory copy still updates.
+  safeSetItem(HISTORY_KEY, raw);
+  cachedRaw = raw;
+  cachedRecords = next;
+  emitChange();
 }
 
 export function clearHistory(): void {
   if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(HISTORY_KEY);
-  } catch {
-    // Persistence is best-effort only; still clear the in-memory copy below.
-  }
+  safeRemoveItem(HISTORY_KEY);
   cachedRaw = null;
   cachedRecords = [];
   emitChange();
